@@ -1,0 +1,216 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>旧梦九八 // YUME98 — PC-98 16-Color Image Converter</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+
+  <div class="retro-window">
+    <div class="title-bar">
+      <div class="title-left">
+        <span class="title-main">旧梦九八 // YUME98</span>
+        <span class="title-sub">Turning modern images into 640×400, 16-color dreams of the PC-98 era.</span>
+      </div>
+      <div class="status-badge" id="statusBadge">GDC 640×400 // OKLAB 16-COLOR</div>
+    </div>
+
+    <div class="main-grid">
+      <!-- 左侧控制栏 -->
+      <aside class="sidebar">
+        <!-- 1. 图像输入 -->
+        <div class="group-box">
+          <div class="group-title"><span>[01] IMAGE INPUT</span><span>SRC</span></div>
+          <div class="upload-zone" id="uploadZone">
+            <p>点击选择图片 或 拖拽至此</p>
+            <span>支持 PNG / JPG / WebP · 全程本地浏览器运算</span>
+            <input type="file" id="fileInput" accept="image/*" />
+          </div>
+        </div>
+
+        <!-- 2. 实机分辨率与构图 -->
+        <div class="group-box">
+          <div class="group-title"><span>[02] RESOLUTION & FIT</span><span>GDC</span></div>
+          <div class="control-row">
+            <label class="field-label">目标实机分辨率</label>
+            <select id="resolutionSelect">
+              <option value="640x400" selected>640 × 400 (标准 PC-98 高分模式)</option>
+              <option value="640x200">640 × 200 (早期 200 线模式)</option>
+            </select>
+          </div>
+          <div class="control-row">
+            <label class="field-label">画面缩放裁切方式</label>
+            <select id="fitModeSelect">
+              <option value="cover" selected>填满画面 (居中裁切 Cover)</option>
+              <option value="contain">完整保留 (上下/左右黑边 Contain)</option>
+              <option value="stretch">直接拉伸适配 (Stretch)</option>
+            </select>
+          </div>
+          <div class="control-row">
+            <label class="field-label">缩放算法</label>
+            <select id="scaleModeSelect">
+              <option value="smooth" selected>平滑插值 (浏览器双线性 · 推荐)</option>
+              <option value="area">面积平均 (大图缩小更干净)</option>
+              <option value="nearest">最近邻 (像素硬边 · 像素画)</option>
+            </select>
+          </div>
+          <div class="control-row">
+            <label class="field-label">大图取景范围 <span class="val" id="cropInfo">整图</span></label>
+            <div class="crop-actions-row">
+              <button class="btn-secondary" id="openCropBtn" type="button" disabled>选择取景范围…</button>
+              <button class="mini-btn" id="clearCropBtn" type="button" disabled>清除</button>
+            </div>
+          </div>
+          <label class="checkbox-row">
+            <input type="checkbox" id="crtAspectToggle" />
+            <span>模拟 4:3 CRT 像素长宽比 (预览拉伸)</span>
+          </label>
+          <label class="checkbox-row">
+            <input type="checkbox" id="scanlineToggle" />
+            <span>叠加 CRT 扫描线效果 (仅预览)</span>
+          </label>
+        </div>
+
+        <!-- 3. OKLab 16色调色板与抖动 -->
+        <div class="group-box">
+          <div class="group-title"><span>[03] OKLAB PALETTE & DITHER</span><span>4096-SPACE</span></div>
+          <div class="control-row">
+            <label class="field-label">调色板方案 (对齐 4096 色阶)</label>
+            <select id="paletteSelect">
+              <option value="adaptive" selected>智能提取当前图专属 16 色 (Median-Cut)</option>
+              <option value="adv_warm">经典 90s ADV 暖调柔光 16 色</option>
+              <option value="cyber_night">深夜霓虹 / 都市赛博 16 色</option>
+              <option value="pc98_default">PC-98 硬件默认基础 16 色</option>
+              <option value="grayscale">16 级单色显像管灰阶</option>
+              <option value="custom" disabled>自定义 16 色 (手动改色后激活)</option>
+            </select>
+          </div>
+          <div class="control-row">
+            <label class="field-label">抖动算法 (Dithering)</label>
+            <select id="ditherSelect">
+              <option value="bayer4" selected>Bayer 4×4 有序抖动 (经典网格味)</option>
+              <option value="bayer8">Bayer 8×8 有序抖动 (细腻过渡)</option>
+              <option value="floyd">Floyd-Steinberg 误差扩散</option>
+              <option value="none">无抖动 (纯色块硬切)</option>
+            </select>
+          </div>
+          <div class="control-row">
+            <label class="field-label">抖动强度 <span class="val" id="ditherStrengthVal">85%</span></label>
+            <input type="range" id="ditherStrength" min="0" max="150" value="85" />
+          </div>
+          <div class="control-row">
+            <label class="field-label">预处理降噪 / 色块平滑 <span class="val" id="preBlurVal">0</span></label>
+            <input type="range" id="preBlur" min="0" max="3" step="1" value="0" />
+          </div>
+          <div class="control-row">
+            <label class="field-label">
+              <span>16 色色块 (点击可手动改色)</span>
+              <span class="val" id="editingSwatchInfo">--</span>
+            </label>
+            <div class="palette-grid" id="paletteGrid"></div>
+            <div class="swatch-hint">
+              <span id="paletteStatusHint">点击色块吸附至 4096 色网格</span>
+              <button class="mini-btn" id="resetPaletteBtn" type="button">重置当前色板</button>
+            </div>
+            <input type="color" id="colorPickerInput" />
+          </div>
+        </div>
+
+        <!-- 4. 复古 ADV 对话框 -->
+        <div class="group-box">
+          <div class="group-title"><span>[04] ADV TEXT BOX</span><span>90s UI</span></div>
+          <label class="checkbox-row">
+            <input type="checkbox" id="advBoxToggle" />
+            <span>启用底部复古 ADV 网点对话框 (导出保留)</span>
+          </label>
+
+          <div class="adv-fields" id="advFields">
+            <div class="control-row">
+              <label class="field-label">对话框底色风格</label>
+              <select id="advThemeSelect">
+                <option value="navy" selected>经典深蓝半透明网点 (Navy Stipple)</option>
+                <option value="plum">深夜紫罗兰半透明网点 (Plum Stipple)</option>
+              </select>
+            </div>
+            <div class="control-row">
+              <label class="field-label">角色名 / 说话人</label>
+              <input type="text" id="advSpeakerInput" maxlength="16" value="夢見 // YUME" />
+            </div>
+            <div class="control-row">
+              <label class="field-label">台词内容</label>
+              <input type="text" id="advTextInput" maxlength="48" value="1992年的夜风吹过640×400的显像管……" />
+            </div>
+          </div>
+        </div>
+
+        <!-- 5. 导出 -->
+        <div class="group-box">
+          <div class="group-title"><span>[05] EXPORT PNG</span><span>DISK</span></div>
+          <button class="btn-primary" id="export1xBtn" type="button">导出 1:1 实机像素 PNG</button>
+          <button class="btn-secondary" id="export2xBtn" type="button">导出 2× 最近邻放大 PNG</button>
+        </div>
+      </aside>
+
+      <!-- 右侧画布预览区 -->
+      <main class="viewport">
+        <div class="viewport-toolbar">
+          <span id="imageInfoText">当前状态: 已加载内置演示测试卡 (可随时上传你的图片)</span>
+          <label class="checkbox-row" style="margin:0;">
+            <input type="checkbox" id="compareOriginalToggle" />
+            <span>勾选查看原图缩放对比</span>
+          </label>
+        </div>
+
+        <div class="canvas-stage">
+          <div class="canvas-wrapper">
+            <canvas id="outputCanvas" width="640" height="400"></canvas>
+            <div class="scanline-overlay" id="scanlineOverlay"></div>
+          </div>
+        </div>
+
+        <div class="footer-note">
+          <span>* OKLab 感知空间匹配 + PC-98 硬件 12-bit (4096色) 步进对齐</span>
+          <span>YUME98 // LOCAL CANVAS ENGINE</span>
+        </div>
+      </main>
+    </div>
+  </div>
+
+  <!-- 大图取景范围对话框 -->
+  <div class="crop-modal" id="cropModal">
+    <div class="crop-dialog" role="dialog" aria-modal="true" aria-labelledby="cropDialogTitle">
+      <div class="crop-dialog-title">
+        <span id="cropDialogTitle">大图取景范围 // CROP REGION</span>
+        <span id="cropSizeLabel">--</span>
+      </div>
+      <div class="crop-stage" id="cropStage">
+        <div class="crop-image-wrap" id="cropImageWrap">
+          <img id="cropSourceImg" alt="Source crop preview" draggable="false" />
+          <div class="crop-shade" id="cropShadeTop"></div>
+          <div class="crop-shade" id="cropShadeRight"></div>
+          <div class="crop-shade" id="cropShadeBottom"></div>
+          <div class="crop-shade" id="cropShadeLeft"></div>
+          <div class="crop-selection" id="cropSelection">
+            <span class="crop-handle crop-handle-nw" data-handle="nw"></span>
+            <span class="crop-handle crop-handle-ne" data-handle="ne"></span>
+            <span class="crop-handle crop-handle-sw" data-handle="sw"></span>
+            <span class="crop-handle crop-handle-se" data-handle="se"></span>
+          </div>
+        </div>
+      </div>
+      <div class="crop-dialog-footer">
+        <div class="crop-hint">拖动选区移动，拖动四角缩放；比例锁定为当前输出分辨率。应用后只把选区交给转换流水线，大图转换耗时不变。</div>
+        <div class="crop-dialog-actions">
+          <button class="btn-secondary" id="cropResetBtn" type="button">重置为最大范围</button>
+          <button class="btn-secondary" id="cropCancelBtn" type="button">取消</button>
+          <button class="btn-primary" id="cropApplyBtn" type="button">应用取景</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>
