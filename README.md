@@ -4,6 +4,8 @@ PC-98 16 色图像转换器（全程本地 Canvas 运算）。
 
 本来想找找有没有现成的工具用来转换一下发推的图片的，结果看到 [dragonxash/ascii-image-converter](https://github.com/dragonxash/ascii-image-converter) 这个项目的 README 给我看出了生理性不适…… 于是使用 OpenCode 提供的免费模型简单 vibe coding 了一个。
 
+可以在 [这里](https://yume98.mightnire.workers.dev) 访问部署好的网页版。
+
 ## 文件结构
 
 - `yume98.html`：页面结构
