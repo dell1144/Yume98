@@ -284,6 +284,13 @@ const supportsColorInput = (function () {
   return probe.type === 'color';
 })();
 
+const isIOS = (function () {
+  const ua = navigator.userAgent || '';
+  if (/iPad|iPhone|iPod/.test(ua)) return true;
+  // iPadOS 13+ 桌面版 UA
+  return navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1;
+})();
+
 let sourceImage = null;
 let activePalette = PRESET_PALETTES.adv_warm.map(c => [...c]);
 let editingSwatchIndex = null;
@@ -292,6 +299,8 @@ let cropRegion = null;
 let cropDraft = null;
 let cropDrag = null;
 let previousBodyOverflow = '';
+let savePreviousBodyOverflow = '';
+let saveOpenBlobUrl = null;
 
 const els = {
   uploadZone: document.getElementById('uploadZone'),
@@ -317,8 +326,13 @@ const els = {
   advThemeSelect: document.getElementById('advThemeSelect'),
   advSpeakerInput: document.getElementById('advSpeakerInput'),
   advTextInput: document.getElementById('advTextInput'),
-  export1xBtn: document.getElementById('export1xBtn'),
-  export2xBtn: document.getElementById('export2xBtn'),
+  exportBtn: document.getElementById('exportBtn'),
+  exportScaleSelect: document.getElementById('exportScaleSelect'),
+  exportFormatSelect: document.getElementById('exportFormatSelect'),
+  jpgQualityRow: document.getElementById('jpgQualityRow'),
+  jpgQuality: document.getElementById('jpgQuality'),
+  jpgQualityVal: document.getElementById('jpgQualityVal'),
+  exportHint: document.getElementById('exportHint'),
   compareOriginalToggle: document.getElementById('compareOriginalToggle'),
   scanlineOverlay: document.getElementById('scanlineOverlay'),
   statusBadge: document.getElementById('statusBadge'),
@@ -337,7 +351,12 @@ const els = {
   cropShadeLeft: document.getElementById('cropShadeLeft'),
   cropResetBtn: document.getElementById('cropResetBtn'),
   cropCancelBtn: document.getElementById('cropCancelBtn'),
-  cropApplyBtn: document.getElementById('cropApplyBtn')
+  cropApplyBtn: document.getElementById('cropApplyBtn'),
+  saveModal: document.getElementById('saveModal'),
+  savePreviewImg: document.getElementById('savePreviewImg'),
+  saveFileName: document.getElementById('saveFileName'),
+  saveOpenLink: document.getElementById('saveOpenLink'),
+  saveCloseBtn: document.getElementById('saveCloseBtn')
 };
 
 function setClass(el, name, on) {
@@ -1175,6 +1194,7 @@ els.resolutionSelect.addEventListener('change', () => {
     }
   }
   updateCropUI();
+  updateExportUI();
   render();
 });
 
@@ -1257,13 +1277,152 @@ window.addEventListener('resize', () => {
 });
 
 document.addEventListener('keydown', (e) => {
-  if (!els.cropModal.classList.contains('open')) return;
-  if (e.key === 'Escape' || e.keyCode === 27) {
+  if (!(e.key === 'Escape' || e.keyCode === 27)) return;
+  if (els.saveModal.classList.contains('open')) {
+    closeSaveOverlay();
+    return;
+  }
+  if (els.cropModal.classList.contains('open')) {
     closeCropDialog(false);
   }
 });
 
-function exportPNG(scale) {
+function dataUrlToBlob(dataUrl) {
+  const commaIndex = dataUrl.indexOf(',');
+  const meta = dataUrl.substring(0, commaIndex);
+  const base64 = dataUrl.substring(commaIndex + 1);
+  const mimeMatch = /data:([^;]+)/.exec(meta);
+  const mime = mimeMatch ? mimeMatch[1] : 'image/png';
+  const binary = atob(base64);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) {
+    bytes[i] = binary.charCodeAt(i);
+  }
+  return new Blob([bytes], { type: mime });
+}
+
+function showSaveOverlay(dataUrl, fileName) {
+  if (saveOpenBlobUrl) {
+    URL.revokeObjectURL(saveOpenBlobUrl);
+    saveOpenBlobUrl = null;
+  }
+
+  // iOS 会阻止 data: URL 的新标签页导航，改用 blob: URL
+  try {
+    saveOpenBlobUrl = URL.createObjectURL(dataUrlToBlob(dataUrl));
+  } catch (err) {
+    saveOpenBlobUrl = null;
+  }
+
+  els.savePreviewImg.src = dataUrl;
+  els.saveFileName.textContent = fileName;
+  els.saveOpenLink.href = saveOpenBlobUrl || dataUrl;
+  setClass(els.saveModal, 'open', true);
+  savePreviousBodyOverflow = document.body.style.overflow;
+  document.body.style.overflow = 'hidden';
+}
+
+function closeSaveOverlay() {
+  setClass(els.saveModal, 'open', false);
+  els.savePreviewImg.removeAttribute('src');
+  els.saveOpenLink.href = '#';
+
+  if (saveOpenBlobUrl) {
+    const blobUrl = saveOpenBlobUrl;
+    saveOpenBlobUrl = null;
+    // 延迟释放，避免新标签页尚未加载完成
+    window.setTimeout(function () {
+      URL.revokeObjectURL(blobUrl);
+    }, 10000);
+  }
+
+  document.body.style.overflow = savePreviousBodyOverflow;
+}
+
+function shareImageOnIOS(dataUrl, fileName) {
+  if (!navigator.share || !navigator.canShare || typeof File !== 'function') {
+    return false;
+  }
+
+  let file;
+  try {
+    const blob = dataUrlToBlob(dataUrl);
+    file = new File([blob], fileName, { type: blob.type || 'image/png' });
+  } catch (err) {
+    return false;
+  }
+
+  try {
+    if (!navigator.canShare({ files: [file] })) return false;
+  } catch (err) {
+    return false;
+  }
+
+  try {
+    navigator.share({ files: [file], title: 'YUME98' }).catch(function (err) {
+      if (err && err.name === 'AbortError') return;
+      showSaveOverlay(dataUrl, fileName);
+    });
+  } catch (err) {
+    return false;
+  }
+
+  return true;
+}
+
+function downloadImage(dataUrl, fileName) {
+  let downloadUrl = dataUrl;
+  let blobUrl = null;
+
+  try {
+    if (typeof URL !== 'undefined' && URL.createObjectURL) {
+      blobUrl = URL.createObjectURL(dataUrlToBlob(dataUrl));
+      downloadUrl = blobUrl;
+    }
+  } catch (err) {
+    blobUrl = null;
+    downloadUrl = dataUrl;
+  }
+
+  const link = document.createElement('a');
+  link.download = fileName;
+  link.href = downloadUrl;
+  link.style.display = 'none';
+  document.body.appendChild(link);
+  if (typeof link.download !== 'undefined') {
+    link.click();
+  } else {
+    window.open(downloadUrl);
+  }
+  document.body.removeChild(link);
+
+  if (blobUrl) {
+    window.setTimeout(function () {
+      URL.revokeObjectURL(blobUrl);
+    }, 10000);
+  }
+}
+
+function updateExportUI() {
+  const size = els.resolutionSelect.value.split('x');
+  const baseW = Number(size[0]);
+  const baseH = Number(size[1]);
+  const options = els.exportScaleSelect.options;
+
+  for (let i = 0; i < options.length; i++) {
+    const s = Number(options[i].value);
+    options[i].textContent = s + '× (' + (baseW * s) + ' × ' + (baseH * s) + ')';
+  }
+
+  const scale = Number(els.exportScaleSelect.value);
+  const isJpg = els.exportFormatSelect.value === 'jpg';
+  els.jpgQualityRow.hidden = !isJpg;
+  els.exportBtn.textContent = '导出 ' + scale + '× ' + (isJpg ? 'JPG' : 'PNG');
+  els.exportHint.textContent =
+    '输出尺寸 ' + (baseW * scale) + ' × ' + (baseH * scale) + ' · 最近邻放大';
+}
+
+function exportImage(scale, format, quality) {
   const w = outputCanvas.width * scale;
   const h = outputCanvas.height * scale;
   const exportCanvas = document.createElement('canvas');
@@ -1274,24 +1433,49 @@ function exportPNG(scale) {
   if ('webkitImageSmoothingEnabled' in ectx) {
     ectx.webkitImageSmoothingEnabled = false;
   }
+
+  const isJpg = format === 'jpg';
+  if (isJpg) {
+    // JPEG 不支持透明，先铺黑底
+    ectx.fillStyle = '#000000';
+    ectx.fillRect(0, 0, w, h);
+  }
   ectx.drawImage(outputCanvas, 0, 0, w, h);
 
-  const dataUrl = exportCanvas.toDataURL('image/png');
-  const link = document.createElement('a');
-  link.download = `yume98_${w}x${h}_oklab16.png`;
-  link.href = dataUrl;
-  link.style.display = 'none';
-  document.body.appendChild(link);
-  if (typeof link.download !== 'undefined') {
-    link.click();
-  } else {
-    window.open(dataUrl);
+  const mime = isJpg ? 'image/jpeg' : 'image/png';
+  const ext = isJpg ? 'jpg' : 'png';
+  const dataUrl = exportCanvas.toDataURL(mime, isJpg ? quality : undefined);
+  const fileName = `yume98_${w}x${h}_oklab16.${ext}`;
+
+  if (isIOS) {
+    // iOS Safari 不支持数据 URL 下载；优先调用分享面板“存储图像”
+    if (!shareImageOnIOS(dataUrl, fileName)) {
+      showSaveOverlay(dataUrl, fileName);
+    }
+    return;
   }
-  document.body.removeChild(link);
+
+  downloadImage(dataUrl, fileName);
 }
 
-els.export1xBtn.addEventListener('click', () => exportPNG(1));
-els.export2xBtn.addEventListener('click', () => exportPNG(2));
+els.saveCloseBtn.addEventListener('click', closeSaveOverlay);
+els.saveModal.addEventListener('click', function (e) {
+  if (e.target === els.saveModal) closeSaveOverlay();
+});
+
+els.exportBtn.addEventListener('click', function () {
+  const scale = Number(els.exportScaleSelect.value);
+  const format = els.exportFormatSelect.value;
+  const quality = Number(els.jpgQuality.value) / 100;
+  exportImage(scale, format, quality);
+});
+
+els.exportScaleSelect.addEventListener('change', updateExportUI);
+els.exportFormatSelect.addEventListener('change', updateExportUI);
+els.jpgQuality.addEventListener('input', function () {
+  els.jpgQualityVal.textContent = els.jpgQuality.value + '%';
+});
 
 updateCropUI();
+updateExportUI();
 createDemoImage();

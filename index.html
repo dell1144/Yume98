@@ -147,9 +147,31 @@
 
         <!-- 5. 导出 -->
         <div class="group-box">
-          <div class="group-title"><span>[05] EXPORT PNG</span><span>DISK</span></div>
-          <button class="btn-primary" id="export1xBtn" type="button">导出 1:1 实机像素 PNG</button>
-          <button class="btn-secondary" id="export2xBtn" type="button">导出 2× 最近邻放大 PNG</button>
+          <div class="group-title"><span>[05] EXPORT IMAGE</span><span>DISK</span></div>
+          <div class="control-row">
+            <label class="field-label">导出倍率</label>
+            <select id="exportScaleSelect">
+              <option value="1">1× (640 × 400)</option>
+              <option value="2" selected>2× (1280 × 800)</option>
+              <option value="3">3× (1920 × 1200)</option>
+              <option value="4">4× (2560 × 1600)</option>
+              <option value="6">6× (3840 × 2400)</option>
+              <option value="8">8× (5120 × 3200)</option>
+            </select>
+          </div>
+          <div class="control-row">
+            <label class="field-label">导出格式</label>
+            <select id="exportFormatSelect">
+              <option value="png" selected>PNG (无损)</option>
+              <option value="jpg">JPG (体积小，适合分享)</option>
+            </select>
+          </div>
+          <div class="control-row" id="jpgQualityRow" hidden>
+            <label class="field-label">JPG 质量 <span class="val" id="jpgQualityVal">92%</span></label>
+            <input type="range" id="jpgQuality" min="50" max="100" step="1" value="92" />
+          </div>
+          <button class="btn-primary" id="exportBtn" type="button">导出 2× PNG</button>
+          <div class="export-hint" id="exportHint">输出尺寸 1280 × 800 · 最近邻放大</div>
         </div>
       </aside>
 
@@ -206,6 +228,26 @@
           <button class="btn-secondary" id="cropResetBtn" type="button">重置为最大范围</button>
           <button class="btn-secondary" id="cropCancelBtn" type="button">取消</button>
           <button class="btn-primary" id="cropApplyBtn" type="button">应用取景</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- iOS 保存图片覆盖层（长按存储图像） -->
+  <div class="crop-modal" id="saveModal">
+    <div class="crop-dialog" role="dialog" aria-modal="true" aria-labelledby="saveDialogTitle">
+      <div class="crop-dialog-title">
+        <span id="saveDialogTitle">保存图片 // SAVE IMAGE</span>
+        <span id="saveFileName">--</span>
+      </div>
+      <div class="crop-stage">
+        <img id="savePreviewImg" class="save-preview-img" alt="Exported PNG preview" />
+      </div>
+      <div class="crop-dialog-footer">
+        <div class="crop-hint">长按图片，选择「存储图像 / 存储到照片」即可保存；也可以在新标签页中打开后保存。</div>
+        <div class="crop-dialog-actions">
+          <a class="btn-secondary" id="saveOpenLink" href="#" target="_blank" rel="noopener">在新标签页打开</a>
+          <button class="btn-primary" id="saveCloseBtn" type="button">完成</button>
         </div>
       </div>
     </div>

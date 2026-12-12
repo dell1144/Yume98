@@ -8,11 +8,11 @@ PC-98 16 色图像转换器（全程本地 Canvas 运算）。
 
 ## 文件结构
 
-- `yume98.html`：页面结构
+- `index.html`：页面
 - `styles.css`：全部样式
 - `app.js`：转换流水线、调色板、取景等逻辑
 
-直接用浏览器打开 `yume98.html` 即可，无需构建或本地服务器。
+直接用浏览器打开 `index.html` 即可使用。
 
 ## 缩放算法
 
@@ -33,6 +33,7 @@ PC-98 16 色图像转换器（全程本地 Canvas 运算）。
 ## 兼容性
 
 - 最低目标：Chrome 49+ / Firefox 52+ / Safari 10.1+
+- iOS Safari 不支持数据 URL 下载：导出时优先调用系统分享面板（选「存储图像」），旧版 iOS 会显示长按保存覆盖层
 - 不支持 Canvas `filter` 的浏览器会使用内置盒式模糊实现“预处理降噪 / 色块平滑”
 - 不支持原生 `<input type="color">` 的浏览器会回退到十六进制颜色输入
 - 布局不再依赖 CSS Grid、flex `gap`、`aspect-ratio` 或 `inset`
