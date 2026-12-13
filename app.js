@@ -241,23 +241,205 @@ function extractAdaptivePalette16(imageData) {
 // ==========================================
 // 3. 抖动矩阵与状态管理
 // ==========================================
-const BAYER_4X4 = [
-  [ 0,  8,  2, 10],
-  [12,  4, 14,  6],
-  [ 3, 11,  1,  9],
-  [15,  7, 13,  5]
-].map(row => row.map(v => (v / 16) - 0.5));
 
-const BAYER_8X8 = [
-  [ 0, 32,  8, 40,  2, 34, 10, 42],
-  [48, 16, 56, 24, 50, 18, 58, 26],
-  [12, 44,  4, 36, 14, 46,  6, 38],
-  [60, 28, 52, 20, 62, 30, 54, 22],
-  [ 3, 35, 11, 43,  1, 33,  9, 41],
-  [51, 19, 59, 27, 49, 17, 57, 25],
-  [15, 47,  7, 39, 13, 45,  5, 37],
-  [63, 31, 55, 23, 61, 29, 53, 21]
-].map(row => row.map(v => (v / 64) - 0.5));
+// Bayer 矩阵递归生成：B(2n) = [[4B, 4B+2], [4B+3, 4B+1]]
+function buildBayerRaw(size) {
+  if (size === 1) return [[0]];
+  const half = buildBayerRaw(size / 2);
+  const out = [];
+  for (let y = 0; y < size; y++) out.push(new Array(size));
+  for (let y = 0; y < size / 2; y++) {
+    for (let x = 0; x < size / 2; x++) {
+      const v = half[y][x] * 4;
+      out[y][x] = v;
+      out[y][x + size / 2] = v + 2;
+      out[y + size / 2][x] = v + 3;
+      out[y + size / 2][x + size / 2] = v + 1;
+    }
+  }
+  return out;
+}
+
+function makeBayerMatrix(size) {
+  const raw = buildBayerRaw(size);
+  const total = size * size;
+  return raw.map(row => row.map(v => v / total - 0.5));
+}
+
+// 聚点（clustered-dot）矩阵：按到中心点的环形距离排序，模拟印刷网点
+function makeClusteredDotMatrix(size) {
+  const center = (size - 1) / 2;
+  const cells = [];
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const dx = Math.min(Math.abs(x - center), size - Math.abs(x - center));
+      const dy = Math.min(Math.abs(y - center), size - Math.abs(y - center));
+      cells.push({
+        x: x,
+        y: y,
+        d: Math.max(dx, dy),
+        a: Math.atan2(y - center, x - center)
+      });
+    }
+  }
+  cells.sort((p, q) => (p.d - q.d) || (p.a - q.a));
+  const total = size * size;
+  const out = [];
+  for (let y = 0; y < size; y++) out.push(new Array(size));
+  cells.forEach((cell, i) => { out[cell.y][cell.x] = i / total - 0.5; });
+  return out;
+}
+
+const ORDERED_MATRICES = {
+  bayer2: makeBayerMatrix(2),
+  bayer4: makeBayerMatrix(4),
+  bayer8: makeBayerMatrix(8),
+  bayer16: makeBayerMatrix(16),
+  halftone4: makeClusteredDotMatrix(4),
+  halftone8: makeClusteredDotMatrix(8)
+};
+
+// 误差扩散核：[dx, dy, weight]
+const ERROR_DIFFUSION_KERNELS = {
+  floyd: [
+    [1, 0, 7 / 16], [-1, 1, 3 / 16], [0, 1, 5 / 16], [1, 1, 1 / 16]
+  ],
+  atkinson: [
+    [1, 0, 1 / 8], [2, 0, 1 / 8],
+    [-1, 1, 1 / 8], [0, 1, 1 / 8], [1, 1, 1 / 8],
+    [0, 2, 1 / 8]
+  ],
+  stucki: [
+    [1, 0, 8 / 42], [2, 0, 4 / 42],
+    [-2, 1, 2 / 42], [-1, 1, 4 / 42], [0, 1, 8 / 42], [1, 1, 4 / 42], [2, 1, 2 / 42],
+    [-2, 2, 1 / 42], [-1, 2, 2 / 42], [0, 2, 4 / 42], [1, 2, 2 / 42], [2, 2, 1 / 42]
+  ],
+  burkes: [
+    [1, 0, 8 / 32], [2, 0, 4 / 32],
+    [-2, 1, 2 / 32], [-1, 1, 4 / 32], [0, 1, 8 / 32], [1, 1, 4 / 32], [2, 1, 2 / 32]
+  ],
+  sierralite: [
+    [1, 0, 2 / 4], [-1, 1, 1 / 4], [0, 1, 1 / 4]
+  ],
+  jjn: [
+    [1, 0, 7 / 48], [2, 0, 5 / 48],
+    [-2, 1, 3 / 48], [-1, 1, 5 / 48], [0, 1, 7 / 48], [1, 1, 5 / 48], [2, 1, 3 / 48],
+    [-2, 2, 1 / 48], [-1, 2, 3 / 48], [0, 2, 5 / 48], [1, 2, 3 / 48], [2, 2, 1 / 48]
+  ]
+};
+
+function fract(v) {
+  return v - Math.floor(v);
+}
+
+// Interleaved Gradient Noise：无需纹理的蓝噪声近似，无可见网点
+function blueNoiseThreshold(x, y) {
+  const g = fract(0.06711056 * x + 0.00583715 * y);
+  return fract(52.9829189 * g) - 0.5;
+}
+
+// 确定性整数哈希白噪声：同一坐标每帧结果相同，渲染不闪烁
+function whiteNoiseThreshold(x, y) {
+  let h = (Math.imul(x, 374761393) + Math.imul(y, 668265263)) | 0;
+  h = Math.imul(h ^ (h >>> 13), 1274126177);
+  h = (h ^ (h >>> 16)) >>> 0;
+  return h / 4294967296 - 0.5;
+}
+
+// 调色板内相邻两色的平均距离（加权 3R²+6G²+B²），
+// 作为有序/噪声抖动的阈值幅度，换任何 16 色都能自适应，无需魔数
+function computeDitherSpread(rgbPalette) {
+  if (!rgbPalette || rgbPalette.length < 2) return 64;
+  let total = 0;
+  for (let i = 0; i < rgbPalette.length; i++) {
+    const a = rgbPalette[i];
+    let best = Infinity;
+    for (let j = 0; j < rgbPalette.length; j++) {
+      if (i === j) continue;
+      const b = rgbPalette[j];
+      const dr = a[0] - b[0];
+      const dg = a[1] - b[1];
+      const db = a[2] - b[2];
+      const d = (3 * dr * dr + 6 * dg * dg + db * db) / 10;
+      if (d < best) best = d;
+    }
+    total += Math.sqrt(best);
+  }
+  return total / rgbPalette.length;
+}
+
+function applyOrderedDither(data, w, h, labPalette, mode, spread, strength) {
+  const scale = spread * strength;
+  const matrix = ORDERED_MATRICES[mode];
+  const n = matrix ? matrix.length : 0;
+
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const i = (y * w + x) * 4;
+      let threshold = 0;
+      if (mode === 'bluenoise') {
+        threshold = blueNoiseThreshold(x, y) * scale;
+      } else if (mode === 'whitenoise') {
+        threshold = whiteNoiseThreshold(x, y) * scale;
+      } else if (matrix) {
+        threshold = matrix[y % n][x % n] * scale;
+      }
+
+      const rgb = findNearestColorOklab(
+        data[i] + threshold,
+        data[i + 1] + threshold,
+        data[i + 2] + threshold,
+        labPalette
+      );
+      data[i] = rgb[0];
+      data[i + 1] = rgb[1];
+      data[i + 2] = rgb[2];
+      data[i + 3] = 255;
+    }
+  }
+}
+
+function applyErrorDiffusion(data, w, h, labPalette, kernel, strength) {
+  // 浮点误差缓冲：保留小数，避免反复截断把误差抹平
+  const work = new Float32Array(w * h * 3);
+  for (let i = 0, j = 0; i < data.length; i += 4, j += 3) {
+    work[j] = data[i];
+    work[j + 1] = data[i + 1];
+    work[j + 2] = data[i + 2];
+  }
+
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const idx = (y * w + x) * 3;
+      const oldR = work[idx];
+      const oldG = work[idx + 1];
+      const oldB = work[idx + 2];
+
+      const rgb = findNearestColorOklab(oldR, oldG, oldB, labPalette);
+
+      const outIdx = (y * w + x) * 4;
+      data[outIdx] = rgb[0];
+      data[outIdx + 1] = rgb[1];
+      data[outIdx + 2] = rgb[2];
+      data[outIdx + 3] = 255;
+
+      const er = (oldR - rgb[0]) * strength;
+      const eg = (oldG - rgb[1]) * strength;
+      const eb = (oldB - rgb[2]) * strength;
+
+      for (let k = 0; k < kernel.length; k++) {
+        const nx = x + kernel[k][0];
+        const ny = y + kernel[k][1];
+        if (nx < 0 || nx >= w || ny >= h) continue;
+        const nIdx = (ny * w + nx) * 3;
+        const weight = kernel[k][2];
+        work[nIdx] += er * weight;
+        work[nIdx + 1] += eg * weight;
+        work[nIdx + 2] += eb * weight;
+      }
+    }
+  }
+}
 
 const outputCanvas = document.getElementById('outputCanvas');
 const ctx = outputCanvas.getContext('2d', { willReadFrequently: true });
@@ -1061,71 +1243,12 @@ function render() {
   const strength = Number(els.ditherStrength.value) / 100;
   const data = imgData.data;
 
-  if (ditherMode === 'floyd') {
-    const work = new Float32Array(targetW * targetH * 3);
-    for (let i = 0, j = 0; i < data.length; i += 4, j += 3) {
-      work[j] = data[i];
-      work[j + 1] = data[i + 1];
-      work[j + 2] = data[i + 2];
-    }
-
-    const distribute = (x, y, er, eg, eb, factor) => {
-      if (x < 0 || x >= targetW || y < 0 || y >= targetH) return;
-      const idx = (y * targetW + x) * 3;
-      work[idx] += er * factor * strength;
-      work[idx + 1] += eg * factor * strength;
-      work[idx + 2] += eb * factor * strength;
-    };
-
-    for (let y = 0; y < targetH; y++) {
-      for (let x = 0; x < targetW; x++) {
-        const idx = (y * targetW + x) * 3;
-        const oldR = work[idx];
-        const oldG = work[idx + 1];
-        const oldB = work[idx + 2];
-
-        const [newR, newG, newB] = findNearestColorOklab(oldR, oldG, oldB, labPalette);
-
-        const outIdx = (y * targetW + x) * 4;
-        data[outIdx] = newR;
-        data[outIdx + 1] = newG;
-        data[outIdx + 2] = newB;
-        data[outIdx + 3] = 255;
-
-        const er = oldR - newR;
-        const eg = oldG - newG;
-        const eb = oldB - newB;
-
-        distribute(x + 1, y,     er, eg, eb, 7 / 16);
-        distribute(x - 1, y + 1, er, eg, eb, 3 / 16);
-        distribute(x,     y + 1, er, eg, eb, 5 / 16);
-        distribute(x + 1, y + 1, er, eg, eb, 1 / 16);
-      }
-    }
+  const kernel = ERROR_DIFFUSION_KERNELS[ditherMode];
+  if (kernel) {
+    applyErrorDiffusion(data, targetW, targetH, labPalette, kernel, strength);
   } else {
-    const spread = 64 * strength;
-    for (let y = 0; y < targetH; y++) {
-      for (let x = 0; x < targetW; x++) {
-        const i = (y * targetW + x) * 4;
-        let threshold = 0;
-        if (ditherMode === 'bayer4') {
-          threshold = BAYER_4X4[y & 3][x & 3] * spread;
-        } else if (ditherMode === 'bayer8') {
-          threshold = BAYER_8X8[y & 7][x & 7] * spread;
-        }
-
-        const [nr, ng, nb] = findNearestColorOklab(
-          data[i] + threshold,
-          data[i + 1] + threshold,
-          data[i + 2] + threshold,
-          labPalette
-        );
-        data[i] = nr;
-        data[i + 1] = ng;
-        data[i + 2] = nb;
-        data[i + 3] = 255;
-      }
-    }
+    const spread = computeDitherSpread(activePalette);
+    applyOrderedDither(data, targetW, targetH, labPalette, ditherMode, spread, strength);
   }
 
   ctx.putImageData(imgData, 0, 0);

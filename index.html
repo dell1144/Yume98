@@ -25,7 +25,6 @@
           <div class="group-title"><span>[01] IMAGE INPUT</span><span>SRC</span></div>
           <div class="upload-zone" id="uploadZone">
             <p>点击选择图片 或 拖拽至此</p>
-            <span>支持 PNG / JPG / WebP · 全程本地浏览器运算</span>
             <input type="file" id="fileInput" accept="image/*" />
           </div>
         </div>
@@ -34,10 +33,10 @@
         <div class="group-box">
           <div class="group-title"><span>[02] RESOLUTION & FIT</span><span>GDC</span></div>
           <div class="control-row">
-            <label class="field-label">目标实机分辨率</label>
+            <label class="field-label">目标分辨率</label>
             <select id="resolutionSelect">
-              <option value="640x400" selected>640 × 400 (标准 PC-98 高分模式)</option>
-              <option value="640x200">640 × 200 (早期 200 线模式)</option>
+              <option value="640x400" selected>640 × 400</option>
+              <option value="640x200">640 × 200</option>
             </select>
           </div>
           <div class="control-row">
@@ -57,9 +56,9 @@
             </select>
           </div>
           <div class="control-row">
-            <label class="field-label">大图取景范围 <span class="val" id="cropInfo">整图</span></label>
+            <label class="field-label">选取范围 <span class="val" id="cropInfo">整图</span></label>
             <div class="crop-actions-row">
-              <button class="btn-secondary" id="openCropBtn" type="button" disabled>选择取景范围…</button>
+              <button class="btn-secondary" id="openCropBtn" type="button" disabled>选取范围…</button>
               <button class="mini-btn" id="clearCropBtn" type="button" disabled>清除</button>
             </div>
           </div>
@@ -90,10 +89,29 @@
           <div class="control-row">
             <label class="field-label">抖动算法 (Dithering)</label>
             <select id="ditherSelect">
-              <option value="bayer4" selected>Bayer 4×4 有序抖动 (经典网格味)</option>
-              <option value="bayer8">Bayer 8×8 有序抖动 (细腻过渡)</option>
-              <option value="floyd">Floyd-Steinberg 误差扩散</option>
-              <option value="none">无抖动 (纯色块硬切)</option>
+              <optgroup label="不抖动">
+                <option value="none">无抖动 (OKLab 最近色硬切)</option>
+              </optgroup>
+              <optgroup label="有序抖动 (Ordered)">
+                <option value="bayer2">Bayer 2×2 (粗颗粒)</option>
+                <option value="bayer4" selected>Bayer 4×4 (经典网格味)</option>
+                <option value="bayer8">Bayer 8×8 (细腻过渡)</option>
+                <option value="bayer16">Bayer 16×16 (超细腻)</option>
+                <option value="halftone4">聚点半色调 4×4 (印刷网点)</option>
+                <option value="halftone8">聚点半色调 8×8 (粗网点)</option>
+              </optgroup>
+              <optgroup label="误差扩散 (Error Diffusion)">
+                <option value="floyd">Floyd–Steinberg</option>
+                <option value="atkinson">Atkinson (高对比 / Mac 味)</option>
+                <option value="stucki">Stucki</option>
+                <option value="burkes">Burkes</option>
+                <option value="sierralite">Sierra Lite</option>
+                <option value="jjn">Jarvis–Judice–Ninke</option>
+              </optgroup>
+              <optgroup label="噪声抖动 (Noise)">
+                <option value="bluenoise">蓝噪声 (IGN，无可见网点)</option>
+                <option value="whitenoise">白噪声 (确定性，不闪烁)</option>
+              </optgroup>
             </select>
           </div>
           <div class="control-row">
@@ -123,19 +141,19 @@
           <div class="group-title"><span>[04] ADV TEXT BOX</span><span>90s UI</span></div>
           <label class="checkbox-row">
             <input type="checkbox" id="advBoxToggle" />
-            <span>启用底部复古 ADV 网点对话框 (导出保留)</span>
+            <span>启用底部对话框</span>
           </label>
 
           <div class="adv-fields" id="advFields">
             <div class="control-row">
-              <label class="field-label">对话框底色风格</label>
+              <label class="field-label">对话框颜色风格</label>
               <select id="advThemeSelect">
-                <option value="navy" selected>经典深蓝半透明网点 (Navy Stipple)</option>
-                <option value="plum">深夜紫罗兰半透明网点 (Plum Stipple)</option>
+                <option value="navy" selected>深蓝</option>
+                <option value="plum">紫罗兰</option>
               </select>
             </div>
             <div class="control-row">
-              <label class="field-label">角色名 / 说话人</label>
+              <label class="field-label">角色名</label>
               <input type="text" id="advSpeakerInput" maxlength="16" value="夢見 // YUME" />
             </div>
             <div class="control-row">
@@ -149,7 +167,7 @@
         <div class="group-box">
           <div class="group-title"><span>[05] EXPORT IMAGE</span><span>DISK</span></div>
           <div class="control-row">
-            <label class="field-label">导出倍率</label>
+            <label class="field-label">导出分辨率</label>
             <select id="exportScaleSelect">
               <option value="1">1× (640 × 400)</option>
               <option value="2" selected>2× (1280 × 800)</option>
@@ -163,7 +181,7 @@
             <label class="field-label">导出格式</label>
             <select id="exportFormatSelect">
               <option value="png" selected>PNG (无损)</option>
-              <option value="jpg">JPG (体积小，适合分享)</option>
+              <option value="jpg">JPG (体积小)</option>
             </select>
           </div>
           <div class="control-row" id="jpgQualityRow" hidden>
@@ -178,10 +196,10 @@
       <!-- 右侧画布预览区 -->
       <main class="viewport">
         <div class="viewport-toolbar">
-          <span id="imageInfoText">当前状态: 已加载内置演示测试卡 (可随时上传你的图片)</span>
+          <span id="imageInfoText">已加载：内置演示图片</span>
           <label class="checkbox-row" style="margin:0;">
             <input type="checkbox" id="compareOriginalToggle" />
-            <span>勾选查看原图缩放对比</span>
+            <span>原图</span>
           </label>
         </div>
 
@@ -204,7 +222,7 @@
   <div class="crop-modal" id="cropModal">
     <div class="crop-dialog" role="dialog" aria-modal="true" aria-labelledby="cropDialogTitle">
       <div class="crop-dialog-title">
-        <span id="cropDialogTitle">大图取景范围 // CROP REGION</span>
+        <span id="cropDialogTitle">选取范围 // CROP REGION</span>
         <span id="cropSizeLabel">--</span>
       </div>
       <div class="crop-stage" id="cropStage">
@@ -223,11 +241,11 @@
         </div>
       </div>
       <div class="crop-dialog-footer">
-        <div class="crop-hint">拖动选区移动，拖动四角缩放；比例锁定为当前输出分辨率。应用后只把选区交给转换流水线，大图转换耗时不变。</div>
+        <div class="crop-hint">拖动选区移动，拖动四角缩放</div>
         <div class="crop-dialog-actions">
-          <button class="btn-secondary" id="cropResetBtn" type="button">重置为最大范围</button>
+          <button class="btn-secondary" id="cropResetBtn" type="button">重置</button>
           <button class="btn-secondary" id="cropCancelBtn" type="button">取消</button>
-          <button class="btn-primary" id="cropApplyBtn" type="button">应用取景</button>
+          <button class="btn-primary" id="cropApplyBtn" type="button">应用</button>
         </div>
       </div>
     </div>
