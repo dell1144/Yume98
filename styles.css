@@ -630,3 +630,73 @@ button:disabled {
   text-align: center;
 }
 
+/* 移动端：预览图固定在屏幕底部，控件区域可滚动 */
+@media (max-width: 900px) {
+  .sidebar {
+    border-bottom: none;
+  }
+
+  .viewport {
+    position: fixed;
+    left: 14px;
+    right: 14px;
+    bottom: 0;
+    z-index: 60;
+    height: 34vh;
+    min-height: 185px;
+    max-height: 320px;
+    padding: 6px 8px 8px;
+    padding-bottom: calc(8px + env(safe-area-inset-bottom, 0px));
+    border: 2px solid var(--border-light);
+    border-bottom: none;
+    background: rgba(13, 16, 24, 0.97);
+    box-shadow: 0 -6px 18px rgba(3, 4, 8, 0.55);
+  }
+
+  .viewport > * + * {
+    margin-top: 6px;
+  }
+
+  .viewport-toolbar {
+    flex-wrap: nowrap;
+    font-size: 11px;
+    padding: 4px 8px;
+  }
+
+  .viewport-toolbar > * {
+    margin: 0;
+  }
+
+  #imageInfoText {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .viewport-toolbar .checkbox-row {
+    flex: 0 0 auto;
+    white-space: nowrap;
+  }
+
+  .canvas-stage {
+    flex: 1 1 auto;
+    min-height: 0;
+    padding: 6px;
+    border-width: 1px;
+  }
+
+  .canvas-wrapper {
+    margin: auto;
+  }
+
+  .footer-note {
+    display: none;
+  }
+
+  /* 给固定预览条留出滚动空间，避免遮挡最后的控件 */
+  .retro-window {
+    margin-bottom: calc(34vh + 40px);
+  }
+}
+
